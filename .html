@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <!-- Настройки для идеального отображения на мобильных устройствах -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Flappy Cube</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #2c3e50;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            /* Запрещаем скроллинг страницы при тапах по экрану */
+            touch-action: none; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        canvas {
+            background-color: #87CEEB; /* Цвет неба */
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+            /* Холст будет подстраиваться под размер экрана */
+            max-width: 100%;
+            max-height: 100%;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="320" height="480"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Масштабирование холста под экран телефона
+        function resize() {
+            const ratio = Math.min(window.innerWidth / 320, window.innerHeight / 480);
+            canvas.style.width = (320 * ratio) + 'px';
+            canvas.style.height = (480 * ratio) + 'px';
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        let frames = 0;
+        let score = 0;
+        let bestScore = localStorage.getItem('cubeBestScore') || 0; // Сохраняем рекорд в памяти браузера
+        let currentState = 0; // 0: Стартовый экран, 1: Игра, 2: Проигрыш
+
+        // Наш главный герой - кубик
+        const cube = {
+            x: 50, y: 150, width: 20, height: 20,
+            velocity: 0, gravity: 0.25, jump: -4.5,
+            
+            draw: function() {
+                ctx.fillStyle = '#f1c40f'; // Желтый цвет
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                ctx.strokeStyle = '#e67e22'; // Оранжевая обводка
+                ctx.lineWidth = 2;
+                ctx.strokeRect(this.x, this.y, this.width, this.height);
+            },
+            
+            update: function() {
+                this.velocity += this.gravity;
+                this.y += this.velocity;
+                
+                // Столкновение с полом
+                if (this.y + this.height >= canvas.height) {
+                    this.y = canvas.height - this.height;
+                    currentState = 2;
+                }
+                
+                // Не даем улететь за потолок
+                if (this.y <= 0) {
+                    this.y = 0;
+                    this.velocity = 0;
+                }
+            },
+            
+            flap: function() {
+                this.velocity = this.jump;
+            }
+        };
+
+        // Препятствия (трубы)
+        const pipes = {
+            items: [],
+            width: 40, gap: 110, dx: 2.5, // dx - скорость движения
+            
+            draw: function() {
+                for (let i = 0; i < this.items.length; i++) {
+                    let p = this.items[i];
+                    ctx.fillStyle = '#2ecc71'; // Зеленый цвет труб
+                    // Верхняя труба
+                    ctx.fillRect(p.x, 0, this.width, p.top);
+                    // Нижняя труба
+                    ctx.fillRect(p.x, canvas.height - p.bottom, this.width, p.bottom);
+                    
+                    // Обводка для красоты
+                    ctx.strokeStyle = '#27ae60';
+                    ctx.strokeRect(p.x, 0, this.width, p.top);
+                    ctx.strokeRect(p.x, canvas.height - p.bottom, this.width, p.bottom);
+                }
+            },
+            
+            update: function() {
+                // Каждые 90 кадров добавляем новую трубу
+                if (frames % 90 === 0) {
+                    let topPosition = Math.max(30, Math.random() * (canvas.height - this.gap - 60));
+                    let bottomPosition = canvas.height - this.gap - topPosition;
+                    this.items.push({ x: canvas.width, top: topPosition, bottom: bottomPosition, passed: false });
+                }
+                
+                for (let i = 0; i < this.items.length; i++) {
+                    let p = this.items[i];
+                    p.x -= this.dx;
+
+                    // Проверка на столкновение кубика с трубой
+                    if (cube.x + cube.width > p.x && cube.x < p.x + this.width &&
+                        (cube.y < p.top || cube.y + cube.height > canvas.height - p.bottom)) {
+                        currentState = 2; // Переход в состояние проигрыша
+                    }
+
+                    // Начисление очков
+                    if (p.x + this.width < cube.x && !p.passed) {
+                        score++;
+                        p.passed = true;
+                    }
+
+                    // Удаление труб, ушедших за экран
+                    if (p.x + this.width < 0) {
+                        this.items.shift();
+                        i--;
+                    }
+                }
+            },
+            
+            reset: function() {
+                this.items = [];
+            }
+        };
+
+        // Вспомогательная функция для текста
+        function drawText(text, x, y, size, color, align = "center") {
+            ctx.fillStyle = color;
+            ctx.font = `bold ${size}px 'Segoe UI', sans-serif`;
+            ctx.textAlign = align;
+            ctx.fillText(text, x, y);
+            // Добавляем тень тексту
+            ctx.shadowColor = "rgba(0,0,0,0.5)";
+            ctx.shadowBlur = 4;
+            ctx.fillText(text, x, y);
+            ctx.shadowBlur = 0; 
+        }
+
+        function draw() {
+            // Очищаем экран
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            pipes.draw();
+            cube.draw();
+
+            // Отрисовка интерфейса в зависимости от состояния игры
+            if (currentState === 0) {
+                drawText("TAP TO FLY", canvas.width / 2, canvas.height / 2, 30, "#fff");
+            } else if (currentState === 1) {
+                drawText(score, canvas.width / 2, 60, 50, "#fff");
+            } else if (currentState === 2) {
+                ctx.fillStyle = "rgba(0,0,0,0.5)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                
+                drawText("GAME OVER", canvas.width / 2, canvas.height / 2 - 30, 35, "#e74c3c");
+                drawText("SCORE: " + score, canvas.width / 2, canvas.height / 2 + 10, 20, "#fff");
+                drawText("BEST: " + bestScore, canvas.width / 2, canvas.height / 2 + 40, 20, "#f1c40f");
+                drawText("Tap to restart", canvas.width / 2, canvas.height / 2 + 80, 16, "#bdc3c7");
+            }
+        }
+
+        function update() {
+            if (currentState === 1) {
+                cube.update();
+                pipes.update();
+            }
+        }
+
+        // Главный игровой цикл
+        function loop() {
+            update();
+            draw();
+            frames++;
+            requestAnimationFrame(loop); // Запрашиваем следующий кадр у браузера
+        }
+
+        // Обработка касаний и кликов
+        function onInput(e) {
+            e.preventDefault(); // Предотвращаем стандартное поведение (например, двойной тап для зума)
+            
+            if (currentState === 0) {
+                currentState = 1; // Начинаем игру
+                cube.flap();
+            } else if (currentState === 1) {
+                cube.flap(); // Прыжок
+            } else if (currentState === 2) {
+                // Перезапуск игры
+                cube.y = 150;
+                cube.velocity = 0;
+                pipes.reset();
+                
+                if (score > bestScore) {
+                    bestScore = score;
+                    localStorage.setItem('cubeBestScore', bestScore);
+                }
+                
+                score = 0;
+                frames = 0;
+                currentState = 0;
+            }
+        }
+
+        // Слушаем мышку (для ПК) и касания (для телефона)
+        canvas.addEventListener('mousedown', onInput);
+        canvas.addEventListener('touchstart', onInput, {passive: false});
+
+        // Запуск
+        loop();
+    </script>
+</body>
+</html>
